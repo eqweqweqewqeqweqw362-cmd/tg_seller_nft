@@ -1,9 +1,8 @@
 """
-Business-offer bot.
-Менеджер в личке: /offer 1500 https://t.me/nft/PlushPepe-1234
--> бот выдаёт код OF-XXXXX
--> менеджер отправляет код в чат с клиентом (со своего бизнес-аккаунта)
--> сообщение с кодом удаляется, вместо него уходит оффер с кнопками.
+Business-offer bot
+/offer <звёзды> <ссылка на подарок> [@менеджер] [название]
+Авторизация только по manager_ids из config.json.
+Кастомный @ник — только отображение в конкретном оффере.
 """
 from __future__ import annotations
 
@@ -31,18 +30,29 @@ CFG = json.loads((BASE / "config.json").read_text("utf-8"))
 
 TOKEN = CFG["bot_token"]
 MANAGER_IDS = set(map(int, CFG.get("manager_ids", [])))
-MANAGER_NICK = CFG.get("manager_username", "@manager")
+MANAGER_NICK = (CFG.get("manager_username") or "@manager").strip()
+if not MANAGER_NICK.startswith("@"):
+    MANAGER_NICK = "@" + MANAGER_NICK
+
 CODE_TTL = int(CFG.get("code_ttl_minutes", 30)) * 60
 OFFER_TTL = int(CFG.get("offer_ttl_hours", 24)) * 3600
 TEXTS = CFG["texts"]
 
-ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"          # без O/0/I/1
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_RE = re.compile(r"^/?(OF-[A-Z0-9]{5})$", re.I)
-URL_RE = re.compile(r"^https?://(?:t\.me/nft/|fragment\.com/)\S+$", re.I)
+
+TG_HOSTS = r"(?:t\.me|telegram\.me|telegram\.dog)"
+MANAGER_AT_RE = re.compile(r"^@([A-Za-z0-9_]{4,32})$")
+MANAGER_LINK_RE = re.compile(rf"^(?:https?://)?(?:www\.)?{TG_HOSTS}/([A-Za-z0-9_]{{4,32}})$", re.I)
+URL_RE = re.compile(rf"^(?:www\.)?({TG_HOSTS}|fragment\.com)/(\S+)$", re.I)
 
 USAGE = (
-    "Формат:\n<code>/offer 1500 https://t.me/nft/PlushPepe-1234 Plush Pepe #1234</code>\n\n"
-    "1500 — звёзды, затем ссылка на подарок, затем (необязательно) название.\n"
+    "Формат:\n"
+    "<code>/offer 1500 t.me/nft/PlushPepe-1234 @manager_nick Plush Pepe #1234</code>\n\n"
+    "• 1500 — звёзды (можно 1500⭐ или 1.5k)\n"
+    "• ссылка — https можно не писать, t.me/nft/... подойдёт\n"
+    "• @manager_nick — необязательно; если не указать, возьму manager_username из config.json\n"
+    "• дальше — название подарка (необязательно, иначе возьму из ссылки)\n\n"
     "В ответ придёт код — отправь его в чат с клиентом со своего бизнес-аккаунта."
 )
 
@@ -74,7 +84,18 @@ CREATE TABLE IF NOT EXISTS connections(
     is_enabled INTEGER, updated_at INTEGER
 );
 """)
-db.commit()
+
+
+def ensure_columns(table: str, cols: dict[str, str]):
+    have = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+    for name, decl in cols.items():
+        if name not in have:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    db.commit()
+
+
+# единственная миграция: ник менеджера для конкретного оффера
+ensure_columns("offers", {"manager_username": "TEXT"})
 
 
 # ---------- утилиты ----------
@@ -99,8 +120,9 @@ def set_status(code: str, status: str):
 
 
 def render(key: str, offer) -> str:
+    nick = offer["manager_username"] or MANAGER_NICK
     return TEXTS[key].format(
-        manager=escape(MANAGER_NICK),
+        manager=escape(nick),
         stars=offer["stars"],
         title=escape(offer["title"]),
         url=escape(offer["url"]),
@@ -116,15 +138,49 @@ def offer_kb(code: str) -> InlineKeyboardMarkup:
 
 
 def preview(url: str) -> LinkPreviewOptions:
-    # большая картинка подарка над текстом
     return LinkPreviewOptions(url=url, prefer_large_media=True, show_above_text=True)
 
 
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
+def parse_stars(raw: str) -> int | None:
+    s = raw.strip().lower().replace(" ", "").replace("⭐", "").replace("_", "")
+    mult = 1
+    if s.endswith("k"):
+        mult, s = 1000, s[:-1]
+    try:
+        v = float(s.replace(",", ".")) * mult
+    except ValueError:
+        return None
+    if v <= 0 or v != int(v):
+        return None
+    return int(v)
+
+
+def normalize_gift_url(raw: str) -> str | None:
+    """Понимает ссылки без протокола — так их копирует телефон."""
+    s = raw.strip().strip("<>\"'«»")
+    s = re.sub(r"^https?://", "", s, flags=re.I)
+    s = s.rstrip(".,;:!?)")
+    m = URL_RE.match(s)
+    if not m:
+        return None
+    host, path = m.group(1).lower(), m.group(2).strip("/")
+    if host == "fragment.com":
+        return "https://fragment.com/" + path if path.lower().startswith("gift/") else None
+    if "/" not in path:                      # t.me/username — профиль, а не подарок
+        return None
+    return "https://t.me/" + path
+
+
+def parse_manager(tok: str) -> str | None:
+    m = MANAGER_AT_RE.match(tok.strip()) or MANAGER_LINK_RE.match(tok.strip())
+    return "@" + m.group(1) if m else None
+
+
 def title_from_url(url: str) -> str:
-    slug = url.rstrip("/").split("/")[-1]
+    slug = url.rstrip("/").split("/")[-1].split("?")[0]
     parts = slug.rsplit("-", 1)
     name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", parts[0])
     if len(parts) == 2 and parts[1].isdigit():
@@ -168,7 +224,7 @@ async def cmd_start(message: Message):
             "Добавь его в config.json → manager_ids и перезапусти бота."
         )
     await message.answer("👋 Бот менеджера.\n\n" + USAGE +
-                         "\n\n/cancel OF-XXXXX — отменить сделку\n/offers — последние сделки")
+                         "\n\n/cancel OF-XXXXX — отменить\n/offers — последние сделки")
 
 
 @router.message(Command("offer"), F.chat.type == "private")
@@ -180,30 +236,41 @@ async def cmd_offer(message: Message, command: CommandObject):
     if len(args) < 2:
         return await message.answer(USAGE)
 
-    try:
-        stars = int(args[0])
-    except ValueError:
-        return await message.answer("Первым аргументом — целое число звёзд.")
-    if stars <= 0:
-        return await message.answer("Звёзд должно быть больше нуля.")
+    stars = parse_stars(args[0])
+    if stars is None:
+        return await message.answer("Первым аргументом — число звёзд: 1500, 1500⭐ или 1.5k")
 
-    url = args[1]
-    if not URL_RE.match(url):
-        return await message.answer("Нужна ссылка вида https://t.me/nft/PlushPepe-1234")
+    url = normalize_gift_url(args[1])
+    if not url:
+        return await message.answer(
+            "Не вижу ссылку на подарок. Подойдёт и без протокола:\n"
+            "<code>t.me/nft/PlushPepe-1234</code>"
+        )
 
-    title = " ".join(args[2:]) or title_from_url(url)
+    rest = args[2:]
+    manager = MANAGER_NICK
+    if rest:
+        if rest[0].lower() in ("-", "me", "default"):
+            rest = rest[1:]
+        else:
+            parsed = parse_manager(rest[0])
+            if parsed:
+                manager, rest = parsed, rest[1:]
+
+    title = " ".join(rest) or title_from_url(url)
     code = new_code()
     db.execute(
-        "INSERT INTO offers(code, manager_id, stars, url, title, status, created_at) "
-        "VALUES(?,?,?,?,?,'pending',?)",
-        (code, message.from_user.id, stars, url, title, now()),
+        "INSERT INTO offers(code, manager_id, manager_username, stars, url, title, status, created_at) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (code, message.from_user.id, manager, stars, url, title, "pending", now()),
     )
     db.commit()
 
     await message.answer(
-        f"✅ Оффер создан\n\n🎁 <b>{escape(title)}</b>\n💫 <b>{stars} ⭐</b>\n🔗 {escape(url)}\n\n"
-        f"Код (нажми, чтобы скопировать): <code>{code}</code>\n"
-        f"Отправь его в чат с клиентом — я удалю сообщение и пришлю оффер.\n"
+        f"✅ Оффер создан\n\n👤 Менеджер: <b>{escape(manager)}</b>\n"
+        f"🎁 <b>{escape(title)}</b>\n💫 <b>{stars} ⭐</b>\n🔗 {escape(url)}\n\n"
+        f"Код (тап = копировать): <code>{code}</code>\n"
+        f"Отправь его в чат с клиентом — удалю сообщение и пришлю оффер.\n"
         f"Код живёт {CODE_TTL // 60} мин. Отмена: /cancel {code}",
         link_preview_options=NO_PREVIEW,
     )
@@ -239,14 +306,14 @@ async def cmd_offers(message: Message):
     if not is_manager(message.from_user.id):
         return
     rows = db.execute(
-        "SELECT code, stars, title, status FROM offers WHERE manager_id=? "
+        "SELECT code, stars, title, status, manager_username FROM offers WHERE manager_id=? "
         "ORDER BY created_at DESC LIMIT 10", (message.from_user.id,)
     ).fetchall()
     if not rows:
         return await message.answer("Пока пусто.")
     await message.answer("\n".join(
-        f"<code>{r['code']}</code> — {r['stars']}⭐ — {escape(r['title'])} — {r['status']}"
-        for r in rows
+        f"<code>{r['code']}</code> — {r['stars']}⭐ — {escape(r['title'])} — "
+        f"{escape(r['manager_username'] or MANAGER_NICK)} — {r['status']}" for r in rows
     ), link_preview_options=NO_PREVIEW)
 
 
@@ -260,7 +327,6 @@ async def on_business_message(message: Message, bot: Bot):
     offer = get_offer(code)
     if not offer or offer["status"] != "pending":
         return
-    # код должен прислать именно владелец оффера, а не клиент
     if message.from_user and message.from_user.id != offer["manager_id"]:
         return
     if now() - offer["created_at"] > CODE_TTL:
@@ -268,21 +334,19 @@ async def on_business_message(message: Message, bot: Bot):
                                     f"⌛ Код {code} истёк — создай новый /offer")
 
     bc = message.business_connection_id
-    client = message.chat            # в business_message chat = чат с клиентом
+    client = message.chat                            # chat = чат с клиентом
     client_name = client.first_name or client.title or str(client.id)
     client_username = f"@{client.username}" if client.username else "—"
 
-    # 1) удаляем сообщение с кодом
     try:
         await bot.delete_business_messages(business_connection_id=bc,
                                            message_ids=[message.message_id])
     except TelegramAPIError as e:
         log.warning("удаление кода не удалось: %s", e)
         await notify_manager(bot, offer["manager_id"],
-                             "⚠️ Не смог удалить сообщение с кодом. Проверь право "
+                             "⚠️ Не смог удалить сообщение с кодом — проверь право "
                              "«Удаление сообщений» у бота в настройках Telegram Business.")
 
-    # 2) отправляем оффер от имени бизнес-аккаунта
     try:
         sent = await bot.send_message(
             chat_id=client.id, business_connection_id=bc,
@@ -299,7 +363,8 @@ async def on_business_message(message: Message, bot: Bot):
     )
     db.commit()
     await notify_manager(bot, offer["manager_id"],
-                         f"📤 Оффер <code>{code}</code> отправлен\n"
+                         f"📤 Оффер <code>{code}</code> отправлен "
+                         f"(менеджер {escape(offer['manager_username'] or MANAGER_NICK)})\n"
                          f'👤 <a href="tg://user?id={client.id}">{escape(client_name)}</a> {client_username}')
 
 
@@ -333,11 +398,12 @@ async def on_offer_button(callback: CallbackQuery, bot: Bot):
 
     who = (f"@{callback.from_user.username}" if callback.from_user.username
            else callback.from_user.full_name)
+    nick = escape(offer["manager_username"] or MANAGER_NICK)
     if status == "accepted":
         await notify_manager(bot, offer["manager_id"],
                              f"✅ Клиент {escape(who)} принял <code>{code}</code>\n"
                              f"🎁 {escape(offer['title'])} за {offer['stars']}⭐\n"
-                             f"Ждём подарок на {escape(MANAGER_NICK)}.")
+                             f"Ждём подарок на {nick}.")
     elif status == "declined":
         await notify_manager(bot, offer["manager_id"],
                              f"❌ Клиент {escape(who)} отклонил <code>{code}</code>")
