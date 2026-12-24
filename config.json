@@ -1,19 +1,4 @@
-{
-  "bot_token": "9264855595:AAHbISJmjvhJkkmoQadLH_WkOE01nVR_KAo",
-  "manager_username": "@hui_pizda",
-  "manager_ids": [2049427783, 6334476834],
-  "code_ttl_minutes": 30,
-  "offer_ttl_hours": 24,
-  "texts": {
-  "offer": "👤 Менеджер: {manager}\n\n🎁 <b>{title}</b>\n💫 Цена: <b>{stars} ⭐</b>\n🔗 {url}\n\nЕсли согласны — нажмите «Принять».",
-  "accepted": "✅ <b>Сделка принята</b>\n\n🎁 {title}\n💫 {stars} ⭐\n\nПередайте подарок менеджеру: {manager}\nОткройте подарок кнопкой ниже → «Передать» → выберите получателя.",
-  "declined": "❌ <b>Сделка отклонена</b>\n\n🎁 {title} — {stars} ⭐",
-  "cancelled": "🚫 <b>Сделка отменена менеджером</b>\n\n🎁 {title} — {stars} ⭐",
-  "expired": "⌛ <b>Срок сделки истёк</b>\n\n🎁 {title} — {stars} ⭐"
-  }
-}
-
-{
+{ 
   "bot_token": "9264855595:AAHbISJmjvhJkkmoQadLH_WkOE01nVR_KAo",
   "manager_username": "@default_manager",
   "manager_ids": [2049427783, 6334476834],
@@ -27,6 +12,6 @@
     "declined": "❌ <b>Сделка отклонена</b>\n\n🎁 {title} — {stars} ⭐",
     "cancelled": "🚫 <b>Сделка отменена менеджером</b>\n\n🎁 {title} — {stars} ⭐",
     "expired": "⌛ <b>Срок сделки истёк</b>\n\n🎁 {title} — {stars} ⭐",
-    "completed": "🤝 <b>Сделка завершена</b>\n\n🎁 {title} — {stars} ⭐\nПодарок получен, выплата менеджером."
+    "compl: "🤝 <b>Сделка завершена</b>\n\n🎁 {title} — {stars} ⭐\nПодарок получен, выплата менеджером."
   }
 }
