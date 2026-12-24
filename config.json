@@ -5,10 +5,10 @@
   "code_ttl_minutes": 30,
   "offer_ttl_hours": 24,
   "texts": {
-    "offer": "👤 Менеджер: {manager}\n\n🎁 <b>{title}</b>\n💫 Цена: <b>{stars} ⭐</b>\n🔗 {url}\n\nСделка <code>{code}</code>\nЕсли согласны — нажмите «Принять».",
-    "accepted": "✅ <b>Сделка принята</b>\n\n🎁 {title}\n💫 {stars} ⭐\n\nОтправьте подарок менеджеру: {manager}\nПосле получения и проверки вам придут звёзды.\n\nСделка <code>{code}</code>",
-    "declined": "❌ <b>Сделка отклонена</b>\n\n🎁 {title} — {stars} ⭐\nСделка <code>{code}</code>",
-    "cancelled": "🚫 <b>Сделка отменена менеджером</b>\n\n🎁 {title} — {stars} ⭐\nСделка <code>{code}</code>",
-    "expired": "⌛ <b>Срок сделки истёк</b>\n\n🎁 {title} — {stars} ⭐\nСделка <code>{code}</code>"
+  "offer": "👤 Менеджер: {manager}\n\n🎁 <b>{title}</b>\n💫 Цена: <b>{stars} ⭐</b>\n🔗 {url}\n\nЕсли согласны — нажмите «Принять».",
+  "accepted": "✅ <b>Сделка принята</b>\n\n🎁 {title}\n💫 {stars} ⭐\n\nПередайте подарок менеджеру: {manager}\nОткройте подарок кнопкой ниже → «Передать» → выберите получателя.",
+  "declined": "❌ <b>Сделка отклонена</b>\n\n🎁 {title} — {stars} ⭐",
+  "cancelled": "🚫 <b>Сделка отменена менеджером</b>\n\n🎁 {title} — {stars} ⭐",
+  "expired": "⌛ <b>Срок сделки истёк</b>\n\n🎁 {title} — {stars} ⭐"
   }
 }
